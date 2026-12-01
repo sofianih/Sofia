@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GC Studies scrape → Excel compare + column sorting → one HTML report."""
+"""GC Studies scrape → Excel compare + Memgraph compare + column sorting → one HTML report."""
 import html, json, os, re, sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -81,6 +81,40 @@ def sorting_baseline_path():
         if p.is_file():
             return p
     return DIR / "sorting_baseline.json"
+
+
+def memgraph_conf_path():
+    """Stage (or other) Bolt settings. Password stays in this file, not in code."""
+    env = os.environ.get("MEMGRAPH_CONF", "").strip()
+    if env:
+        return Path(env)
+    return DIR / "memgraph.conf"
+
+
+def load_memgraph_conf(path):
+    if not Path(path).is_file():
+        raise FileNotFoundError(f"Memgraph config not found: {path}")
+    conf = {"host": "", "port": "7687", "username": "", "password": "", "encrypted": "false"}
+    for raw in Path(path).read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        conf[key.strip().lower()] = value
+    missing = [k for k in ("host", "username", "password") if not conf.get(k)]
+    if missing:
+        raise RuntimeError(f"Memgraph config {path} is missing: {', '.join(missing)}")
+    return conf
+
+
+def memgraph_uri(conf):
+    host = conf["host"].strip()
+    if host.startswith("bolt://") or host.startswith("neo4j://"):
+        return host
+    return f"bolt://{host}:{conf.get('port') or '7687'}"
 
 
 def load_sorting_baseline(path):
@@ -189,6 +223,118 @@ def compare(studies, baseline):
                 "phs": b["phs"], "study_name": "", "participants": None, "files": None, "detail_url": "",
                 "excel_participants": b["participants"], "excel_files": b["files"],
                 "status": "MISSING_IN_UI", "detail": "in Excel only",
+            })
+    return sorted(out, key=lambda x: x["phs"].lower())
+
+
+# Same row shape as the GC Studies listing query: one accession, counts from a
+# source study that has files. Extra source rows are kept so a shared accession
+# can match whichever study the page shows.
+STUDY_LISTING_CYPHER = """
+MATCH (st:study)
+WHERE st.phs_accession IS NOT NULL
+OPTIONAL MATCH (st)<-[:of_study]-(f:file)
+WITH st, count(DISTINCT f) AS files
+WHERE files > 0
+OPTIONAL MATCH (st)<-[:of_study]-(p:participant)
+WITH st, files, count(DISTINCT p) AS participants
+WITH coalesce(st.phs_accession, st.study_id) AS study_key,
+     [coalesce(st.phs_accession, st.study_id),
+      st.study_name,
+      toString(participants),
+      toString(files)] AS source_row
+ORDER BY study_key, source_row[1]
+WITH study_key, collect(DISTINCT source_row) AS source_rows
+WITH study_key, head(source_rows) AS representative, source_rows
+RETURN study_key AS phs,
+       representative[1] AS study_name,
+       representative[2] AS participants,
+       representative[3] AS files,
+       source_rows
+ORDER BY study_key
+"""
+
+
+def load_memgraph(conf):
+    try:
+        from neo4j import GraphDatabase
+    except ImportError as exc:
+        raise RuntimeError("Install the neo4j driver: python -m pip install neo4j") from exc
+    uri = memgraph_uri(conf)
+    encrypted = str(conf.get("encrypted", "false")).strip().lower() in {"1", "true", "yes", "on"}
+    driver = GraphDatabase.driver(uri, auth=(conf["username"], conf["password"]), encrypted=encrypted)
+    try:
+        with driver.session() as session:
+            records = list(session.run(STUDY_LISTING_CYPHER))
+    except Exception as exc:
+        raise RuntimeError(f"Memgraph query failed for {uri}: {exc}") from exc
+    finally:
+        driver.close()
+    out = {}
+    for rec in records:
+        phs = str(rec["phs"] or "").strip()
+        if not phs:
+            continue
+        candidates = []
+        for row in rec["source_rows"] or []:
+            candidates.append({
+                "study_name": "" if row[1] is None else str(row[1]),
+                "participants": num(row[2]),
+                "files": num(row[3]),
+            })
+        if not candidates:
+            candidates.append({
+                "study_name": "" if rec["study_name"] is None else str(rec["study_name"]),
+                "participants": num(rec["participants"]),
+                "files": num(rec["files"]),
+            })
+        out[phs.lower()] = {
+            "phs": phs,
+            "study_name": candidates[0]["study_name"],
+            "participants": candidates[0]["participants"],
+            "files": candidates[0]["files"],
+            "candidates": candidates,
+        }
+    return out
+
+
+def compare_memgraph(studies, memgraph):
+    seen, out = set(), []
+    for s in studies:
+        key = s["phs"].lower()
+        seen.add(key)
+        m = memgraph.get(key)
+        if not m:
+            out.append({
+                **s, "memgraph_participants": None, "memgraph_files": None,
+                "status": "MISSING_IN_MEMGRAPH", "detail": "not in Memgraph",
+            })
+            continue
+        match = next(
+            (c for c in m["candidates"]
+             if s["participants"] == c["participants"] and s["files"] == c["files"]),
+            None,
+        )
+        chosen = match or m["candidates"][0]
+        status = "PASS" if match else "FAIL"
+        detail = "" if match else (
+            f"part {s['participants']}/{chosen['participants']}; files {s['files']}/{chosen['files']}"
+        )
+        out.append({
+            **s,
+            "study_name": s.get("study_name") or chosen["study_name"],
+            "memgraph_participants": chosen["participants"],
+            "memgraph_files": chosen["files"],
+            "status": status,
+            "detail": detail,
+        })
+    for key, m in memgraph.items():
+        if key not in seen:
+            out.append({
+                "phs": m["phs"], "study_name": m["study_name"],
+                "participants": None, "files": None, "detail_url": "",
+                "memgraph_participants": m["participants"], "memgraph_files": m["files"],
+                "status": "MISSING_IN_UI", "detail": "in Memgraph only",
             })
     return sorted(out, key=lambda x: x["phs"].lower())
 
@@ -498,10 +644,7 @@ def sorting_section(sort_cmp, meta):
 <tbody>{''.join(rows)}</tbody></table>"""
 
 
-def report_html(statbar, studies, sort_cmp, meta):
-    passes = sum(1 for s in studies if s["status"] == "PASS")
-    tpart = sum(s["participants"] or 0 for s in studies if s["participants"] is not None)
-    tfiles = sum(s["files"] or 0 for s in studies if s["files"] is not None)
+def study_count_rows(studies, part_key, files_key):
     rows = []
     for i, s in enumerate(studies, 1):
         cls = {"PASS": "ok", "FAIL": "bad"}.get(s["status"], "warn")
@@ -509,9 +652,18 @@ def report_html(statbar, studies, sort_cmp, meta):
         rows.append(
             f"<tr class={cls}><td>{i}</td><td><a href='{html.escape(s['detail_url'] or '#', True)}'>{html.escape(s['phs'])}</a></td>"
             f"<td>{html.escape(s.get('study_name') or '')}</td><td class=n>{fmt(s['participants'])}</td>"
-            f"<td class=n>{fmt(s['excel_participants'])}</td><td class=n>{fmt(s['files'])}</td>"
-            f"<td class=n>{fmt(s['excel_files'])}</td><td class={cls}>{s['status']}{d}</td></tr>"
+            f"<td class=n>{fmt(s[part_key])}</td><td class=n>{fmt(s['files'])}</td>"
+            f"<td class=n>{fmt(s[files_key])}</td><td class={cls}>{s['status']}{d}</td></tr>"
         )
+    return "".join(rows)
+
+
+def report_html(statbar, studies, mg_studies, sort_cmp, meta):
+    passes = sum(1 for s in studies if s["status"] == "PASS")
+    tpart = sum(s["participants"] or 0 for s in studies if s["participants"] is not None)
+    tfiles = sum(s["files"] or 0 for s in studies if s["files"] is not None)
+    rows = study_count_rows(studies, "excel_participants", "excel_files")
+    mg_rows = study_count_rows(mg_studies, "memgraph_participants", "memgraph_files")
     cards = "".join(
         f"<div class=card>Statbar · {lab}<b>{fmt(statbar.get(k))}</b></div>"
         for lab, k in (("Studies", "studies"), ("Participants", "participants"),
@@ -522,26 +674,43 @@ def report_html(statbar, studies, sort_cmp, meta):
 <h1>GC Studies — Playwright report</h1>
 <p>Source: <a href="{html.escape(URL)}">{html.escape(URL)}</a> ·
 Excel: <code>{html.escape(Path(meta['excel']).name)}</code> ·
+Memgraph: <code>{html.escape(meta.get('memgraph_host') or '')}</code> ·
 Sort baseline: <code>{html.escape(Path(meta.get('sorting_baseline') or '').name)}</code> ·
 {html.escape(meta['collected_at'])} · {'headed' if not meta['headless'] else 'headless'}</p>
 <div class=bar>{cards}</div>
 <div class=sec><span>Excel PASS: <b class=ok>{passes}</b></span><span>Excel FAIL/gaps: <b class=bad>{len(studies)-passes}</b></span>
+<span>Memgraph PASS: <b class=ok>{meta.get('memgraph_pass', 0)}</b></span><span>Memgraph FAIL/gaps: <b class=bad>{meta.get('memgraph_fail', 0)}</b></span>
 <span>Table sum · Participants: {fmt(tpart)} (secondary)</span><span>Table sum · Files: {fmt(tfiles)} (secondary)</span></div>
 {sorting_section(sort_cmp, meta)}
+<h2>Studies vs Memgraph</h2>
+<table><thead><tr><th>#</th><th>Study</th><th>Name</th><th class=n>UI Part.</th><th class=n>Memgraph Part.</th>
+<th class=n>UI Files</th><th class=n>Memgraph Files</th><th>Status</th></tr></thead>
+<tbody>{mg_rows}</tbody></table>
 <h2>Studies vs Excel</h2>
 <table><thead><tr><th>#</th><th>Study</th><th>Name</th><th class=n>UI Part.</th><th class=n>Excel Part.</th>
 <th class=n>UI Files</th><th class=n>Excel Files</th><th>Status</th></tr></thead>
-<tbody>{''.join(rows)}</tbody></table></body></html>"""
+<tbody>{rows}</tbody></table></body></html>"""
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     xlsx = excel_path()
     sort_base_path = sorting_baseline_path()
-    print(f"URL={URL}\nExcel={xlsx}\nSortBaseline={sort_base_path}\nHeadless={HEADLESS}", flush=True)
+    mg_path = memgraph_conf_path()
+    mg_conf = load_memgraph_conf(mg_path)
+    print(
+        f"URL={URL}\nExcel={xlsx}\nSortBaseline={sort_base_path}\n"
+        f"Memgraph={memgraph_uri(mg_conf)} user={mg_conf['username']}\nHeadless={HEADLESS}",
+        flush=True,
+    )
     baseline = load_excel(xlsx)
     sort_baseline = load_sorting_baseline(sort_base_path)
-    print(f"Excel studies={len(baseline)} · sort baseline columns={len(sort_baseline['columns'])}", flush=True)
+    memgraph = load_memgraph(mg_conf)
+    print(
+        f"Excel studies={len(baseline)} · Memgraph studies={len(memgraph)} · "
+        f"sort baseline columns={len(sort_baseline['columns'])}",
+        flush=True,
+    )
     with sync_playwright() as p:
         try:
             browser = p.chromium.launch(headless=HEADLESS)
@@ -567,6 +736,7 @@ def main():
         browser.close()
 
     studies = compare(listing, baseline)
+    mg_studies = compare_memgraph(listing, memgraph)
     sort_cmp = compare_sorting(sorting, sort_baseline)
     sort_col_pass = sum(1 for r in sort_cmp["columns"] if r["status"] == "PASS")
     sort_col_fail = sum(1 for r in sort_cmp["columns"] if r["status"] != "PASS")
@@ -574,32 +744,37 @@ def main():
         sort_col_fail += 1
     meta = {
         "excel": str(xlsx),
+        "memgraph_conf": str(mg_path),
+        "memgraph_host": memgraph_uri(mg_conf),
         "sorting_baseline": str(sort_base_path),
         "collected_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "headless": actual_headless,
         "statbar": statbar,
         "pass": sum(1 for s in studies if s["status"] == "PASS"),
         "fail": sum(1 for s in studies if s["status"] != "PASS"),
+        "memgraph_pass": sum(1 for s in mg_studies if s["status"] == "PASS"),
+        "memgraph_fail": sum(1 for s in mg_studies if s["status"] != "PASS"),
         "sort_pass": sort_col_pass,
         "sort_fail": sort_col_fail,
         "default_sort": sort_cmp["default"],
     }
     (OUT / "studies.json").write_text(
         json.dumps({
-            "meta": meta, "studies": studies,
+            "meta": meta, "studies": studies, "studies_vs_memgraph": mg_studies,
             "sorting_live": sorting, "sorting_vs_baseline": sort_cmp,
         }, indent=2),
         encoding="utf-8",
     )
     path = OUT / "gc-studies-playwright-report.html"
-    path.write_text(report_html(statbar, studies, sort_cmp, meta), encoding="utf-8")
+    path.write_text(report_html(statbar, studies, mg_studies, sort_cmp, meta), encoding="utf-8")
     print(
         f"Wrote {path}\nExcel PASS={meta['pass']} FAIL={meta['fail']} · "
+        f"Memgraph PASS={meta['memgraph_pass']} FAIL={meta['memgraph_fail']} · "
         f"Sort vs baseline PASS={meta['sort_pass']} FAIL={meta['sort_fail']} · "
         f"default={sort_cmp['default']['status']}",
         flush=True,
     )
-    return 0 if listing and meta["sort_fail"] == 0 and meta["fail"] == 0 else 1
+    return 0 if listing and meta["sort_fail"] == 0 and meta["fail"] == 0 and meta["memgraph_fail"] == 0 else 1
 
 
 if __name__ == "__main__":
