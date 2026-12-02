@@ -129,6 +129,8 @@ def load_sorting_baseline(path):
                 "sortable": bool(c.get("sortable", True)),
                 "ascending": str(c.get("ascending", "PASS")).upper(),
                 "descending": str(c.get("descending", "PASS")).upper(),
+                "ascending_sample": [str(v) for v in (c.get("ascending_sample") or [])],
+                "descending_sample": [str(v) for v in (c.get("descending_sample") or [])],
             }
     return {
         "default_name": (default.get("name") or "").strip(),
@@ -498,6 +500,18 @@ def verify_sorting(page):
     return {"default": default, "results": results}
 
 
+def _sample_list(values):
+    return [str(v).strip() for v in (values or [])]
+
+
+def _sample_matches(live, expected):
+    """An empty baseline sample does not constrain the live order."""
+    expected = _sample_list(expected)
+    if not expected:
+        return True
+    return _sample_list(live) == expected
+
+
 def _live_dir_status(result, direction):
     if result.get("status") == "NOT_SORTABLE" or not result.get("sortable_ui"):
         return "—"
@@ -550,25 +564,46 @@ def compare_sorting(live, baseline):
         desc_live = _live_dir_status(live_r, "desc")
         asc_click = next((c for c in live_r.get("clicks") or [] if c.get("ui_direction") == "asc"), None)
         desc_click = next((c for c in live_r.get("clicks") or [] if c.get("ui_direction") == "desc"), None)
+        sample_asc = (asc_click or {}).get("sample_first3") or []
+        sample_desc = (desc_click or {}).get("sample_first3") or []
+        asc_order_ok = _sample_matches(sample_asc, exp.get("ascending_sample"))
+        desc_order_ok = _sample_matches(sample_desc, exp.get("descending_sample"))
         ok = (
             bool(sortable_live) == bool(exp["sortable"])
             and asc_live == exp["ascending"]
             and desc_live == exp["descending"]
+            and asc_order_ok
+            and desc_order_ok
         )
+        detail = ""
+        if not ok:
+            parts = [
+                f"live sortable={('yes' if sortable_live else 'no')}/"
+                f"{'yes' if exp['sortable'] else 'no'}",
+                f"asc {asc_live}/{exp['ascending']}",
+                f"desc {desc_live}/{exp['descending']}",
+            ]
+            if not asc_order_ok:
+                parts.append(
+                    "asc order " + ", ".join(_sample_list(sample_asc))
+                    + " / " + ", ".join(_sample_list(exp.get("ascending_sample")))
+                )
+            if not desc_order_ok:
+                parts.append(
+                    "desc order " + ", ".join(_sample_list(sample_desc))
+                    + " / " + ", ".join(_sample_list(exp.get("descending_sample")))
+                )
+            detail = "; ".join(parts)
         rows.append({
             "name": name,
             "sortable_live": "yes" if sortable_live else "no",
             "sortable_expected": "yes" if exp["sortable"] else "no",
             "asc_live": asc_live, "desc_live": desc_live,
             "asc_expected": exp["ascending"], "desc_expected": exp["descending"],
-            "sample_asc": (asc_click or {}).get("sample_first3") or [],
-            "sample_desc": (desc_click or {}).get("sample_first3") or [],
+            "sample_asc": sample_asc,
+            "sample_desc": sample_desc,
             "status": "PASS" if ok else "FAIL",
-            "detail": "" if ok else (
-                f"live sortable={('yes' if sortable_live else 'no')}/"
-                f"{'yes' if exp['sortable'] else 'no'}; "
-                f"asc {asc_live}/{exp['ascending']}; desc {desc_live}/{exp['descending']}"
-            ),
+            "detail": detail,
         })
 
     for r in live.get("results") or []:

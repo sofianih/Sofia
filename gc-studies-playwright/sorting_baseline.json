@@ -1,17 +1,97 @@
 {
-  "description": "Expected Studies table sorting (prod verified 2026-10-27). Override path with GC_SORTING_BASELINE.",
+  "description": "Expected Studies table sorting (stage verified 2026-12-02). First three values are the stage ascending and descending order. Override path with GC_SORTING_BASELINE.",
   "default": {
     "name": "Study Name",
     "direction": "asc"
   },
   "columns": [
-    {"name": "Study", "sortable": true, "ascending": "PASS", "descending": "PASS"},
-    {"name": "Study Version", "sortable": true, "ascending": "PASS", "descending": "PASS"},
-    {"name": "Study Name", "sortable": true, "ascending": "PASS", "descending": "PASS"},
-    {"name": "Program Name", "sortable": true, "ascending": "PASS", "descending": "PASS"},
-    {"name": "Data Types", "sortable": true, "ascending": "PASS", "descending": "PASS"},
-    {"name": "Study Access", "sortable": true, "ascending": "PASS", "descending": "PASS"},
-    {"name": "Number of Participants", "sortable": true, "ascending": "PASS", "descending": "PASS"},
-    {"name": "Number of Files", "sortable": true, "ascending": "PASS", "descending": "PASS"}
+    {
+      "name": "Study Accession",
+      "sortable": true,
+      "ascending": "PASS",
+      "descending": "PASS",
+      "ascending_sample": ["10.17917", "phs000720", "phs001228"],
+      "descending_sample": ["phs004225", "phs004217", "phs004216"]
+    },
+    {
+      "name": "Study Version",
+      "sortable": true,
+      "ascending": "PASS",
+      "descending": "PASS",
+      "ascending_sample": ["10.17917.v1", "phs000720.v5.p1", "phs001228.v2.p2"],
+      "descending_sample": ["phs004225.v1.p1", "phs004217.v1.p1", "phs004216.v1.p1"]
+    },
+    {
+      "name": "Study Name",
+      "sortable": true,
+      "ascending": "PASS",
+      "descending": "PASS",
+      "ascending_sample": [
+        "ACRIN 6677/RTOG 0625",
+        "caNanoLab Data",
+        "Characterization of tumor immune microenvironment in HPV-associated oropharynx cancer"
+      ],
+      "descending_sample": [
+        "Wistar PDX Development and Trial Center SPORE in Skin Cancer",
+        "Whole Genome Sequencing to Discover Familial Myeloma Risk Genes",
+        "Washington University PDX Development and Trial Center"
+      ]
+    },
+    {
+      "name": "Program Name",
+      "sortable": true,
+      "ascending": "PASS",
+      "descending": "PASS",
+      "ascending_sample": [
+        "Center for Inherited Disease Research",
+        "Center for Inherited Disease Research",
+        "Center for Inherited Disease Research"
+      ],
+      "descending_sample": [
+        "TCIA Radiology Collections",
+        "PDX (patient-derived xenografts) Development and Trial Centers Research Network (PDXNet)",
+        "PDX (patient-derived xenografts) Development and Trial Centers Research Network (PDXNet)"
+      ]
+    },
+    {
+      "name": "Data Types",
+      "sortable": true,
+      "ascending": "PASS",
+      "descending": "PASS",
+      "ascending_sample": [
+        "Clinical, Gene Expression Analysis, Genomics",
+        "Genomics",
+        "Genomics"
+      ],
+      "descending_sample": [
+        "Sequence Data, Imaging",
+        "Sequence Data, Copy Number Variation, Methylation Analysis",
+        "Sequence Data, Copy Number Variation, Methylation Analysis"
+      ]
+    },
+    {
+      "name": "Study Access",
+      "sortable": true,
+      "ascending": "PASS",
+      "descending": "PASS",
+      "ascending_sample": ["Controlled", "Controlled", "Controlled"],
+      "descending_sample": ["Open", "Open", "Controlled"]
+    },
+    {
+      "name": "Number of Participants",
+      "sortable": true,
+      "ascending": "PASS",
+      "descending": "PASS",
+      "ascending_sample": ["0", "8", "29"],
+      "descending_sample": ["21,784", "12,171", "7,278"]
+    },
+    {
+      "name": "Number of Files",
+      "sortable": true,
+      "ascending": "PASS",
+      "descending": "PASS",
+      "ascending_sample": ["3", "7", "9"],
+      "descending_sample": ["100,072", "64,701", "49,518"]
+    }
   ]
 }
