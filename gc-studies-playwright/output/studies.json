@@ -4,7 +4,7 @@
     "memgraph_conf": "C:\\Users\\davids3\\CRDC_CLI\\GC_PlaywrightSof\\Sofia\\gc-studies-playwright\\memgraph.conf",
     "memgraph_host": "bolt://gen-stage-cdk-nlb-c907a08cc86ea5ce.elb.us-east-1.amazonaws.com:7687",
     "sorting_baseline": "C:\\Users\\davids3\\CRDC_CLI\\GC_PlaywrightSof\\Sofia\\gc-studies-playwright\\sorting_baseline.json",
-    "collected_at": "2026-12-01 22:26 UTC",
+    "collected_at": "2026-12-02 15:53 UTC",
     "headless": true,
     "statbar": {
       "studies": 62,
@@ -12,12 +12,12 @@
       "samples": 114109,
       "files": 643437
     },
-    "pass": 59,
-    "fail": 3,
+    "pass": 62,
+    "fail": 0,
     "memgraph_pass": 62,
     "memgraph_fail": 0,
-    "sort_pass": 7,
-    "sort_fail": 2,
+    "sort_pass": 8,
+    "sort_fail": 0,
     "default_sort": {
       "live_name": "Study Name",
       "live_direction": "asc",
@@ -330,10 +330,10 @@
       "participants": 611,
       "files": 13841,
       "detail_url": "https://general-stage.datacommons.cancer.gov/#/study/phs002431",
-      "excel_participants": 612,
+      "excel_participants": 611,
       "excel_files": 13841,
-      "status": "FAIL",
-      "detail": "part 611/612; files 13841/13841"
+      "status": "PASS",
+      "detail": ""
     },
     {
       "phs": "phs002432",
@@ -440,10 +440,10 @@
       "participants": 835,
       "files": 3,
       "detail_url": "https://general-stage.datacommons.cancer.gov/#/study/phs002677",
-      "excel_participants": 836,
+      "excel_participants": 835,
       "excel_files": 3,
-      "status": "FAIL",
-      "detail": "part 835/836; files 3/3"
+      "status": "PASS",
+      "detail": ""
     },
     {
       "phs": "phs002790",
@@ -462,10 +462,10 @@
       "participants": 310,
       "files": 20597,
       "detail_url": "https://general-stage.datacommons.cancer.gov/#/study/phs002827",
-      "excel_participants": null,
-      "excel_files": null,
-      "status": "MISSING_IN_BASE",
-      "detail": "not in Excel"
+      "excel_participants": 310,
+      "excel_files": 20597,
+      "status": "PASS",
+      "detail": ""
     },
     {
       "phs": "phs003089",
@@ -1648,17 +1648,25 @@
     },
     "columns": [
       {
-        "name": "Study",
-        "sortable_live": "\u2014",
+        "name": "Study Accession",
+        "sortable_live": "yes",
         "sortable_expected": "yes",
-        "asc_live": "\u2014",
-        "desc_live": "\u2014",
+        "asc_live": "PASS",
+        "desc_live": "PASS",
         "asc_expected": "PASS",
         "desc_expected": "PASS",
-        "sample_asc": [],
-        "sample_desc": [],
-        "status": "MISSING_IN_UI",
-        "detail": "in baseline only"
+        "sample_asc": [
+          "10.17917",
+          "phs000720",
+          "phs001228"
+        ],
+        "sample_desc": [
+          "phs004225",
+          "phs004217",
+          "phs004216"
+        ],
+        "status": "PASS",
+        "detail": ""
       },
       {
         "name": "Study Version",
@@ -1806,19 +1814,6 @@
         ],
         "status": "PASS",
         "detail": ""
-      },
-      {
-        "name": "Study Accession",
-        "sortable_live": "yes",
-        "sortable_expected": "\u2014",
-        "asc_live": "PASS",
-        "desc_live": "PASS",
-        "asc_expected": "\u2014",
-        "desc_expected": "\u2014",
-        "sample_asc": [],
-        "sample_desc": [],
-        "status": "MISSING_IN_BASE",
-        "detail": "not in sorting baseline"
       }
     ]
   }
