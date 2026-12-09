@@ -1,5 +1,5 @@
 {
-  "description": "Expected Studies table sorting (stage verified 2026-12-02). First three values are the stage ascending and descending order. Override path with GC_SORTING_BASELINE.",
+  "description": "Expected Studies table sorting (QA verified 2026-12-09). First three values are the UI ascending and descending order. Override path with GC_SORTING_BASELINE.",
   "default": {
     "name": "Study Name",
     "direction": "asc"
@@ -27,9 +27,9 @@
       "ascending": "PASS",
       "descending": "PASS",
       "ascending_sample": [
-        "ACRIN 6677/RTOG 0625",
         "caNanoLab Data",
-        "Characterization of tumor immune microenvironment in HPV-associated oropharynx cancer"
+        "Characterization of tumor immune microenvironment in HPV-associated oropharynx cancer",
+        "Childhood Cancer Data Initiative (CCDI) - Discovering the Timing and Origins of Bone and Soft Tissue Cancers"
       ],
       "descending_sample": [
         "Wistar PDX Development and Trial Center SPORE in Skin Cancer",
@@ -91,7 +91,7 @@
       "ascending": "PASS",
       "descending": "PASS",
       "ascending_sample": ["3", "7", "9"],
-      "descending_sample": ["100,072", "64,701", "49,518"]
+      "descending_sample": ["205,857", "100,072", "64,701"]
     }
   ]
 }

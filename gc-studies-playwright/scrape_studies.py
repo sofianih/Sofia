@@ -84,29 +84,69 @@ def sorting_baseline_path():
 
 
 def memgraph_conf_path():
-    """Stage (or other) Bolt settings. Password stays in this file, not in code."""
+    """Bolt settings. Passwords stay in this file, not in code."""
     env = os.environ.get("MEMGRAPH_CONF", "").strip()
     if env:
         return Path(env)
     return DIR / "memgraph.conf"
 
 
-def load_memgraph_conf(path):
+def resolve_memgraph_env():
+    """CLI --memgraph qa|stage, else MEMGRAPH_ENV, else the studies URL."""
+    args = sys.argv[1:]
+    for i, a in enumerate(args):
+        if a.startswith("--memgraph="):
+            return a.split("=", 1)[1].strip().lower()
+        if a == "--memgraph" and i + 1 < len(args):
+            return args[i + 1].strip().lower()
+    raw = (os.environ.get("MEMGRAPH_ENV") or "").strip().lower()
+    if raw:
+        return raw
+    url = URL.lower()
+    if "general-qa2." in url:
+        return "qa2"
+    if "general-qa." in url:
+        return "qa"
+    return "stage"
+
+
+def load_memgraph_conf(path, env=None):
     if not Path(path).is_file():
         raise FileNotFoundError(f"Memgraph config not found: {path}")
-    conf = {"host": "", "port": "7687", "username": "", "password": "", "encrypted": "false"}
+    sections, current, flat = {}, "", {}
     for raw in Path(path).read_text(encoding="utf-8").splitlines():
         line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1].strip().lower()
+            sections.setdefault(current, {})
+            continue
+        if "=" not in line:
             continue
         key, value = line.split("=", 1)
         value = value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
-        conf[key.strip().lower()] = value
+        target = sections[current] if current else flat
+        target[key.strip().lower()] = value
+    chosen = (env or "").strip().lower()
+    if sections:
+        if not chosen:
+            chosen = "stage" if "stage" in sections else next(iter(sections))
+        if chosen not in sections:
+            known = ", ".join(sorted(sections))
+            raise RuntimeError(f"Memgraph config {path} has no [{chosen}] section. Found: {known}")
+        values = sections[chosen]
+    else:
+        values = flat
+        chosen = chosen or "stage"
+    conf = {"host": "", "port": "7687", "username": "", "password": "", "encrypted": "false", "env": chosen}
+    conf.update(values)
+    conf["env"] = chosen
     missing = [k for k in ("host", "username", "password") if not conf.get(k)]
     if missing:
-        raise RuntimeError(f"Memgraph config {path} is missing: {', '.join(missing)}")
+        raise RuntimeError(f"Memgraph config {path} [{chosen}] is missing: {', '.join(missing)}")
     return conf
 
 
@@ -143,7 +183,7 @@ def load_sorting_baseline(path):
 def load_excel(path):
     df = pd.read_excel(path, engine="openpyxl")
     df.columns = [str(c).strip() for c in df.columns]
-    study = next(c for c in df.columns if c.lower() == "study")
+    study = next(c for c in df.columns if c.lower() == "study accession")
     part = next(c for c in df.columns if "participant" in c.lower())
     files = next(c for c in df.columns if "file" in c.lower() or c.lower().startswith("nubmer"))
     out = {}
@@ -732,10 +772,10 @@ def main():
     xlsx = excel_path()
     sort_base_path = sorting_baseline_path()
     mg_path = memgraph_conf_path()
-    mg_conf = load_memgraph_conf(mg_path)
+    mg_conf = load_memgraph_conf(mg_path, resolve_memgraph_env())
     print(
         f"URL={URL}\nExcel={xlsx}\nSortBaseline={sort_base_path}\n"
-        f"Memgraph={memgraph_uri(mg_conf)} user={mg_conf['username']}\nHeadless={HEADLESS}",
+        f"Memgraph[{mg_conf['env']}]={memgraph_uri(mg_conf)} user={mg_conf['username']}\nHeadless={HEADLESS}",
         flush=True,
     )
     baseline = load_excel(xlsx)
@@ -780,6 +820,7 @@ def main():
     meta = {
         "excel": str(xlsx),
         "memgraph_conf": str(mg_path),
+        "memgraph_env": mg_conf["env"],
         "memgraph_host": memgraph_uri(mg_conf),
         "sorting_baseline": str(sort_base_path),
         "collected_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
